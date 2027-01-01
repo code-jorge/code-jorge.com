@@ -3,6 +3,6 @@
   command = ""
   publish = "web"
 
-# Passes on the email sent to code-jorge.com (/api/inbound-email).
+# Passes on the email sent to code-jorge.com, every hour.
 [functions]
   directory = "netlify/functions"

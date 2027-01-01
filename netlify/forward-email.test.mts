@@ -1,57 +1,71 @@
-import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import forward from './functions/forward-email.mts';
+import { forwardNew } from './lib/forward.mts';
 
-const SECRET = Buffer.from('a secret for the tests').toString('base64');
-const event = (type = 'email.received') => JSON.stringify({ type, data: { email_id: 'abc' } });
-const call = (body: string, { secret = SECRET, age = 0, sentBody = body } = {}) => {
-  const time = String(Math.floor(Date.now() / 1000) - age);
-  const signature = createHmac('sha256', Buffer.from(secret, 'base64')).update(`id1.${time}.${body}`).digest('base64');
-  return forward(new Request('https://x.test/', { method: 'POST', body: sentBody, headers: { 'svix-id': 'id1', 'svix-timestamp': time, 'svix-signature': `v1,AAAA v1,${signature}` } }));
-};
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const listed = (id: string, hours = 1, to = 'hello@code-jorge.com') => ({ id, created_at: ago(hours), to: [to], cc: null, bcc: null, received_for: [to] });
 const mail = { from: 'Ana Ruiz <ana@example.com>', to: ['hello@code-jorge.com'], subject: 'Hi', reply_to: null as string[] | null, html: '<p>Hello</p>', text: 'Hello' };
+let pages: unknown[][] = [];
 let files: unknown[] = [];
-let calls: { url: string; init?: RequestInit }[] = [];
-const sent = () => calls.filter((c) => c.url.endsWith('/emails')).map((c) => JSON.parse(String(c.init!.body)));
+let answer = () => Response.json({ id: 'sent' });
+let sent: { body: any; key: string }[] = [];
+let done = new Map<string, string>();
+const run = (to = 'me@inbox.test') => forwardNew({ key: 'key', to, done: { get: async (id) => done.get(id) ?? null, set: async (id, v) => done.set(id, v) } });
 
 beforeEach(() => {
+  pages = [[listed('a')]];
   files = [];
-  calls = [];
+  sent = [];
+  done = new Map();
   mail.reply_to = null;
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    calls.push({ url, init });
-    return Response.json(url.includes('/attachments') ? { data: files } : url.includes('/receiving/') ? mail : { id: 'sent' });
+  answer = () => Response.json({ id: 'sent' });
+  console.error = () => {};
+  globalThis.fetch = (async (address: string, init: RequestInit) => {
+    const url = new URL(address);
+    if (url.pathname === '/emails') {
+      sent.push({ body: JSON.parse(String(init.body)), key: (init.headers as Record<string, string>)['Idempotency-Key'] });
+      return answer();
+    }
+    if (url.pathname.endsWith('/attachments')) return Response.json({ data: files });
+    if (url.pathname !== '/emails/receiving') return Response.json(mail);
+    const i = url.searchParams.has('after') ? pages.findIndex((p) => (p.at(-1) as { id: string }).id === url.searchParams.get('after')) + 1 : 0;
+    return Response.json({ data: pages[i], has_more: i < pages.length - 1 });
   }) as typeof fetch;
-  Object.assign(process.env, { RESEND_WEBHOOK_SECRET: `whsec_${SECRET}`, RESEND_INBOUND_KEY: 'key', FORWARD_TO: 'me@inbox.test' });
 });
 
 describe('forwarding email', () => {
   it('sends it on, so that a reply goes to whoever wrote', async () => {
-    assert.equal((await call(event())).status, 200);
-    assert.equal(sent().length, 1);
-    const { from, to, reply_to, subject, html } = sent()[0];
+    assert.deepEqual(await run(), { sent: 1, failed: 0 });
+    const { from, to, reply_to, subject, html } = sent[0].body;
     assert.deepEqual({ from, to, reply_to, subject }, { from: '"Ana Ruiz" <hello@code-jorge.com>', to: ['me@inbox.test'], reply_to: ['Ana Ruiz <ana@example.com>'], subject: 'Hi' });
     assert.ok(html.includes('From Ana Ruiz &lt;ana@example.com&gt; to hello@code-jorge.com'));
   });
   it('keeps the address the sender wants replies at, and the attachments', async () => {
     mail.reply_to = ['team@example.com'];
     files = [{ filename: 'a.png', content_type: 'image/png', content_id: '<pic>', download_url: 'https://files.test/a' }];
-    await call(event());
-    assert.deepEqual(sent()[0].reply_to, ['team@example.com']);
-    assert.deepEqual(sent()[0].attachments, [{ filename: 'a.png', path: 'https://files.test/a', content_type: 'image/png', content_id: 'pic' }]);
+    await run();
+    assert.deepEqual(sent[0].body.reply_to, ['team@example.com']);
+    assert.deepEqual(sent[0].body.attachments, [{ filename: 'a.png', path: 'https://files.test/a', content_type: 'image/png', content_id: 'pic' }]);
   });
-  it('takes calls from Resend only', async () => {
-    assert.equal((await call(event(), { secret: Buffer.from('another').toString('base64') })).status, 401);
-    assert.equal((await call(event(), { sentBody: event().replace('abc', 'abd') })).status, 401);
-    assert.equal((await call(event(), { age: 600 })).status, 401);
-    assert.equal((await forward(new Request('https://x.test/', { method: 'POST', body: event() }))).status, 401);
-    assert.equal(calls.length, 0);
+  it('sends each one once, the oldest first', async () => {
+    pages = [[listed('c', 1), listed('b', 2)], [listed('a', 3)]];
+    assert.deepEqual(await run(), { sent: 3, failed: 0 });
+    assert.deepEqual(sent.map((s) => s.key), ['forward-a', 'forward-b', 'forward-c']);
+    assert.deepEqual(await run(), { sent: 0, failed: 0 });
   });
-  it('ignores other events, and never forwards to its own domain', async () => {
-    assert.equal((await call(event('email.sent'))).status, 200);
-    process.env.FORWARD_TO = 'hello@code-jorge.com';
-    assert.equal((await call(event())).status, 500);
-    assert.equal(calls.length, 0);
+  it('leaves alone what is for other domains or over a week old', async () => {
+    pages = [[listed('x', 1, 'me@other.test'), listed('y', 1, 'me@notcode-jorge.com'), listed('z', 200)]];
+    assert.deepEqual(await run(), { sent: 0, failed: 0 });
+  });
+  it('tries again the next time if sending fails, but not if it had been sent', async () => {
+    answer = () => new Response('{}', { status: 500 });
+    assert.deepEqual(await run(), { sent: 0, failed: 1 });
+    answer = () => Response.json({ name: 'invalid_idempotent_request' }, { status: 409 });
+    assert.deepEqual(await run(), { sent: 1, failed: 0 });
+    assert.deepEqual(await run(), { sent: 0, failed: 0 });
+  });
+  it('never forwards to its own domain', async () => {
+    await assert.rejects(run('hello@code-jorge.com'));
+    assert.equal(sent.length, 0);
   });
 });
