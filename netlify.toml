@@ -2,3 +2,7 @@
 [build]
   command = ""
   publish = "web"
+
+# Passes on the email sent to code-jorge.com (/api/inbound-email).
+[functions]
+  directory = "netlify/functions"
