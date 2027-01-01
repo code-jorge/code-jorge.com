@@ -1,0 +1,34 @@
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; display: flex; flex-direction: column; min-height: 100vh; background: #2a1463; color: #fff; font: 17px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+img { max-width: 100%; }
+a { color: inherit; text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; border-radius: 6px; }
+
+header { padding: 28px max(5vw, 20px) 40px; }
+.brand { display: flex; align-items: center; gap: 10px; margin: 0 0 28px; font-size: 20px; font-weight: 700; }
+h1 { max-width: 20ch; margin: 0; font-size: clamp(32px, 4.6vw, 52px); font-weight: 800; line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
+
+/* One field of colour per game, edge to edge, in the colours of the tiles in their logos. */
+main { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+article { display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; padding: 40px clamp(20px, 3vw, 48px) 0; color: #1d0d47; }
+.puzzle-rush { background: #fbbf24; }
+.pentadrop { background: #22d3ee; }
+.knightmania { background: #f472b6; }
+.logo { border-radius: 24%; box-shadow: 0 10px 24px rgba(29, 13, 71, 0.3); }
+h2 { margin: 20px 0 6px; font-size: 32px; line-height: 1.1; letter-spacing: -0.02em; }
+article p { margin: 0 0 20px; max-width: 34ch; }
+.links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: auto 0 32px; font-weight: 600; }
+.links > :not(.button) { padding: 10px 0; }
+.button { padding: 12px 20px; border-radius: 14px; background: #2a1463; color: #fff; text-decoration: none; }
+.button:hover { background: #431f99; }
+/* Cut off by the bottom of the field. */
+.screen { align-self: center; display: block; width: min(78%, 280px); height: 340px; object-fit: cover; object-position: top; border: 8px solid #1d0d47; border-bottom: 0; border-radius: 32px 32px 0 0; }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 24px max(5vw, 20px); }
+footer p { margin: 0; }
+footer a { display: inline-block; padding: 8px 0; font-weight: 700; }
+
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .screen { height: 300px; }
+}

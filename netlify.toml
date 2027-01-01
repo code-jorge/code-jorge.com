@@ -1,0 +1,4 @@
+# A plain static page: Netlify publishes web/ as it is.
+[build]
+  command = ""
+  publish = "web"
