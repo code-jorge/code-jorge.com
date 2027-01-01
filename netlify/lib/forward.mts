@@ -34,8 +34,10 @@ export async function forwardNew({ key, to, done }: { key: string; to: string; d
   const old = (m: Listed) => Date.parse(m.created_at) < since;
   const ours = (m: Listed) => [m.to, m.cc, m.bcc, m.received_for].some((list) => list?.some((a) => a.toLowerCase().replace(/>$/, '').endsWith(`@${DOMAIN}`)));
   const found: Listed[] = [];
+  let received = 0;
   for (let after = '', more = true; more; ) {
     const page = await read<{ data: Listed[]; has_more: boolean }>(`?limit=100${after && `&after=${encodeURIComponent(after)}`}`);
+    received += page.data.length;
     found.push(...page.data.filter((m) => ours(m) && !old(m)));
     after = page.data.at(-1)?.id ?? '';
     more = page.has_more && !!after && !page.data.some(old);
@@ -54,7 +56,7 @@ export async function forwardNew({ key, to, done }: { key: string; to: string; d
       failed++;
     }
   }
-  return { sent, failed };
+  return { received, ours: found.length, sent, failed };
 
   async function forward(id: string) {
     const path = `/${encodeURIComponent(id)}`;
@@ -84,4 +86,13 @@ export async function forwardNew({ key, to, done }: { key: string; to: string; d
     if (res.status === 409 && ((await res.json()) as { name?: string }).name === 'invalid_idempotent_request') return;
     throw new Error(`Resend answered ${res.status} when sending an email on`);
   }
+}
+
+/** Whether the key's account has the domain and receives its email: what to look at when nothing arrives. */
+export async function domainStatus(key: string) {
+  const res = await fetch(`${API}/domains?limit=100`, { headers: { Authorization: `Bearer ${key}` } });
+  if (!res.ok) return `unknown (${res.status})`;
+  const { data } = (await res.json()) as { data: { name: string; status: string; capabilities?: { receiving?: string } }[] };
+  const domain = data.find((d) => d.name === DOMAIN);
+  return domain ? `${domain.status}, receiving ${domain.capabilities?.receiving ?? 'unknown'}` : `not in this account (${data.length} others)`;
 }

@@ -35,7 +35,7 @@ beforeEach(() => {
 
 describe('forwarding email', () => {
   it('sends it on, so that a reply goes to whoever wrote', async () => {
-    assert.deepEqual(await run(), { sent: 1, failed: 0 });
+    assert.deepEqual(await run(), { received: 1, ours: 1, sent: 1, failed: 0 });
     const { from, to, reply_to, subject, html } = sent[0].body;
     assert.deepEqual({ from, to, reply_to, subject }, { from: '"Ana Ruiz" <hello@code-jorge.com>', to: ['me@inbox.test'], reply_to: ['Ana Ruiz <ana@example.com>'], subject: 'Hi' });
     assert.ok(html.includes('From Ana Ruiz &lt;ana@example.com&gt; to hello@code-jorge.com'));
@@ -49,20 +49,20 @@ describe('forwarding email', () => {
   });
   it('sends each one once, the oldest first', async () => {
     pages = [[listed('c', 1), listed('b', 2)], [listed('a', 3)]];
-    assert.deepEqual(await run(), { sent: 3, failed: 0 });
+    assert.deepEqual(await run(), { received: 3, ours: 3, sent: 3, failed: 0 });
     assert.deepEqual(sent.map((s) => s.key), ['forward-a', 'forward-b', 'forward-c']);
-    assert.deepEqual(await run(), { sent: 0, failed: 0 });
+    assert.deepEqual(await run(), { received: 3, ours: 3, sent: 0, failed: 0 });
   });
   it('leaves alone what is for other domains or over a week old', async () => {
     pages = [[listed('x', 1, 'me@other.test'), listed('y', 1, 'me@notcode-jorge.com'), listed('z', 200)]];
-    assert.deepEqual(await run(), { sent: 0, failed: 0 });
+    assert.deepEqual(await run(), { received: 3, ours: 0, sent: 0, failed: 0 });
   });
   it('tries again the next time if sending fails, but not if it had been sent', async () => {
     answer = () => new Response('{}', { status: 500 });
-    assert.deepEqual(await run(), { sent: 0, failed: 1 });
+    assert.deepEqual(await run(), { received: 1, ours: 1, sent: 0, failed: 1 });
     answer = () => Response.json({ name: 'invalid_idempotent_request' }, { status: 409 });
-    assert.deepEqual(await run(), { sent: 1, failed: 0 });
-    assert.deepEqual(await run(), { sent: 0, failed: 0 });
+    assert.deepEqual(await run(), { received: 1, ours: 1, sent: 1, failed: 0 });
+    assert.deepEqual(await run(), { received: 1, ours: 1, sent: 0, failed: 0 });
   });
   it('never forwards to its own domain', async () => {
     await assert.rejects(run('hello@code-jorge.com'));
